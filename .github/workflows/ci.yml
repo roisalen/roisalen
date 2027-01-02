@@ -144,13 +144,7 @@ jobs:
             -e MONGO_URI=mongodb://mongo:27017/roisalen \
             -e ALLOWED_ORIGINS=https://roisalen.no \
             roisalen-api:ci
-          for i in $(seq 1 30); do
-            if curl -fsS http://127.0.0.1:8080/status; then break; fi
-            sleep 2
-          done
-          curl -fsS http://127.0.0.1:8080/status | grep -q "db is ok"
-          code=$(curl -s -o /dev/null -w '%{http_code}' -H 'Origin: https://evil.example' http://127.0.0.1:8080/status)
-          test "$code" = "403"
+          bash scripts/smoke.sh http://127.0.0.1:8080 https://roisalen.no
       - if: failure()
         run: docker logs api || true
 
