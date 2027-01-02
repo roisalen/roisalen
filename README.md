@@ -28,8 +28,9 @@ npm run build     # web production build in apps/web/dist
 
 The e2e suites need the browser first: `npm exec -w @roisalen/web -- playwright install chromium`.
 
-Run the API locally: copy `apps/api/.env.example` to `apps/api/.env`, start MongoDB (`docker compose up mongo`), then `npm run dev -w @roisalen/api`.
-Run the web app against it: `VITE_API_URL=http://localhost:8080 npm run dev -w @roisalen/web`.
+Quick local stack (throwaway MongoDB, API on port 8080, web on 3000, seeded fake data): `npm run dev:stack`.
+
+Or run pieces yourself: copy `apps/api/.env.example` to `apps/api/.env`, start MongoDB (`docker compose up mongo`), then `npm run dev -w @roisalen/api` and `VITE_API_URL=http://localhost:8080 npm run dev -w @roisalen/web`.
 
 ## CI and merging
 

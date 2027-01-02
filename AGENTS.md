@@ -4,11 +4,13 @@ Monorepo: `apps/api` (Express, MongoDB), `apps/web` (React, Vite). Review rules:
 
 ## Never touch production
 
-On `localhost`, the web app calls `https://roisalen.no/rest` unless `VITE_API_URL` is set. **Always** point the web app at a local API before `npm run dev` or manual browser testing, for example:
+On `localhost`, the web app calls `https://roisalen.no/rest` unless `VITE_API_URL` is set. **Prefer** the local full stack (throwaway MongoDB, API, web, fake organisation):
 
 ```bash
-VITE_API_URL=http://localhost:8080 npm run dev -w @roisalen/web
+npm run dev:stack
 ```
+
+Otherwise set `VITE_API_URL=http://localhost:8080` before `npm run dev -w @roisalen/web` or manual browser testing.
 
 Do **not** request `roisalen.no` from an agent VM (no `curl`, no browser against live). Do **not** run `apps/api/export-organizations.js` unless `API_URL` targets your local API.
 
