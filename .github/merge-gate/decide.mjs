@@ -75,18 +75,34 @@ export function judgePackageJson(path, before, after, stage) {
   return reasons;
 }
 
+const PACKAGE_NAME = /^(?:@[a-z0-9~-][\w.~-]*\/)?[a-zA-Z0-9~-][\w.~-]*$/;
+const EXACT_VERSION = /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.+-]+)?$/;
+
+/** The address must be exactly the one npm would build, so nothing like `/../` can point elsewhere. */
+function isFromRegistry(location, entry) {
+  const name = location.split('node_modules/').pop();
+  const clean = location.split('/').every((part) => part && part !== '.' && part !== '..');
+  if (!clean || !PACKAGE_NAME.test(name) || !EXACT_VERSION.test(entry.version ?? '')) return false;
+  if (entry.link || !entry.integrity || (entry.name && entry.name !== name)) return false;
+  return entry.resolved === `https://registry.npmjs.org/${name}/-/${name.split('/').pop()}-${entry.version}.tgz`;
+}
+
 /** Every changed package must come from the npm registry under its own name, with a checksum. */
 export function judgeLockfile(path, before, after) {
   if (!before?.packages || !after?.packages) return [hold(`\`${path}\`: added, removed or unreadable`)];
   const reasons = [];
+  for (const field of new Set([...Object.keys(before), ...Object.keys(after)])) {
+    if (field !== 'packages' && JSON.stringify(before[field]) !== JSON.stringify(after[field])) {
+      reasons.push(hold(`\`${path}\`: changes \`${field}\``));
+    }
+  }
   for (const [location, entry] of Object.entries(after.packages)) {
-    if (JSON.stringify(entry) === JSON.stringify(before.packages[location])) continue;
-    if (!location.includes('node_modules/') || entry.link) continue;
-    const name = location.split('node_modules/').pop();
-    const expected = `https://registry.npmjs.org/${name}/-/`;
-    if (entry.inBundle && !entry.resolved) continue;
-    if (!entry.resolved?.startsWith(expected) || !entry.integrity) {
-      reasons.push(hold(`\`${path}\`: \`${name}\` does not come from the npm registry under its own name`));
+    const old = before.packages[location];
+    if (JSON.stringify(entry) === JSON.stringify(old)) continue;
+    // The repo's own packages are listed by folder. npm checks them against their package.json.
+    if (!location.includes('node_modules/') && old) continue;
+    if (!isFromRegistry(location, entry)) {
+      reasons.push(hold(`\`${path}\`: \`${location}\` does not plainly come from the npm registry under its own name`));
     }
   }
   return reasons;
@@ -133,7 +149,8 @@ function securityFindings(policy, { reviews, threads, headSha }) {
   for (const review of reviews) {
     const id = automation(review.body);
     if (review.user?.login !== 'cursor[bot]' || !id || policy.ignoredAutomations.includes(id)) continue;
-    if (['APPROVED', 'DISMISSED'].includes(review.state)) continue;
+    // A dismissed review still counts: dismissing is not a way to dispute a finding.
+    if (review.state === 'APPROVED') continue;
     const own = threads.filter((thread) => thread.reviewId === review.id);
     if (review.commit_id === headSha) findings.push('the security review reported a finding on this commit');
     else if (own.length === 0) findings.push('an earlier security finding has no thread that shows it was fixed');

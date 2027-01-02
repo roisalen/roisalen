@@ -126,6 +126,10 @@ describe('review findings', () => {
     assert.equal(verdict({ reviews: [review(OLDER)], threads: [thread({ isResolved: true, isOutdated: true })] }), 'pass');
   });
 
+  test('dismissing the review does not clear a finding', () => {
+    assert.equal(verdict({ reviews: [review(HEAD, SECURITY_ID, 'DISMISSED')] }), 'block');
+  });
+
   test('an earlier finding without a thread stays', () => {
     assert.equal(verdict({ reviews: [review(OLDER)] }), 'block');
   });
@@ -255,14 +259,35 @@ describe('packages', () => {
     assert.ok(!waits({ devDependencies: { jest: '^30.0.0' } }, 'production'));
   });
 
-  const lock = (entry) => ({ packages: { '': {}, 'node_modules/react': entry } });
   const good = { version: '19.0.0', resolved: 'https://registry.npmjs.org/react/-/react-19.0.0.tgz', integrity: 'sha512-x' };
-  const lockWaits = (entry) => judgeLockfile('package-lock.json', lock({}), lock(entry)).length > 0;
-  test('the lockfile may only point at the registry, under the same name, with a checksum', () => {
+  const lockWaits = (entry, location = 'node_modules/react', rest = {}) =>
+    judgeLockfile('package-lock.json', { packages: { '': {} } }, { packages: { '': {}, [location]: entry }, ...rest }).length > 0;
+
+  test('a lockfile entry from the registry passes', () => {
     assert.ok(!lockWaits(good));
-    assert.ok(lockWaits({ ...good, resolved: 'https://evil.example/react-19.0.0.tgz' }));
-    assert.ok(lockWaits({ ...good, resolved: 'https://registry.npmjs.org/evil/-/evil-1.0.0.tgz' }));
+    const scoped = { ...good, resolved: 'https://registry.npmjs.org/@types/react/-/react-19.0.0.tgz' };
+    assert.ok(!lockWaits(scoped, 'apps/web/node_modules/@types/react'));
+  });
+  test('a lockfile entry that could install something else waits', () => {
+    const url = (resolved) => ({ ...good, resolved });
+    assert.ok(lockWaits(url('https://evil.example/react-19.0.0.tgz')));
+    assert.ok(lockWaits(url('https://registry.npmjs.org/evil/-/evil-1.0.0.tgz')));
+    assert.ok(lockWaits(url('https://registry.npmjs.org/react/-/../../evil/-/evil-1.0.0.tgz')));
+    assert.ok(lockWaits(url('https://registry.npmjs.org/react/-/react-18.0.0.tgz')), 'another version than it says');
+    assert.ok(lockWaits({ ...good, version: '1/../../../evil/-/evil-1.0.0', resolved: 'https://registry.npmjs.org/react/-/react-1/../../../evil/-/evil-1.0.0.tgz' }));
     assert.ok(lockWaits({ ...good, integrity: undefined }));
+    assert.ok(lockWaits({ ...good, name: 'evil' }));
+    assert.ok(lockWaits({ ...good, link: true }));
+    assert.ok(lockWaits({ version: '19.0.0', inBundle: true }));
+    assert.ok(lockWaits({ ...good, resolved: 'https://registry.npmjs.org/../evil/-/evil-19.0.0.tgz' }, 'node_modules/../evil'));
+    assert.ok(lockWaits(good, 'node_modules/../../outside/node_modules/react'));
+    assert.ok(lockWaits({ name: 'x' }, 'vendor/x'), 'a new local package');
+    assert.ok(lockWaits(good, 'node_modules/react', { lockfileVersion: 1 }));
+  });
+  test("the repo's own lockfile would pass if every entry were new, except aliases", () => {
+    const lockfile = JSON.parse(readFileSync(here('../../package-lock.json'), 'utf8'));
+    const own = Object.entries(lockfile.packages).filter(([location, entry]) => !location.includes('node_modules/') || entry.link || entry.name);
+    assert.deepEqual(judgeLockfile('package-lock.json', { ...lockfile, packages: Object.fromEntries(own) }, lockfile), []);
   });
   test('unreadable package files wait', () => {
     assert.equal(judgePackageJson('p', undefined, {}, 'production').length, 1);
