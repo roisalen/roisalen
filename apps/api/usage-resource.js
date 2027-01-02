@@ -21,11 +21,11 @@ module.exports.getSummary = function (req, res, next) {
 			error: 'Usage dashboard not configured',
 			hint: 'Set ROISALEN_ADMIN_SECRET (min 8 characters) on the server'
 		});
-		return next();
+		return;
 	}
 	if (req.header('X-Admin-Secret') !== process.env.ROISALEN_ADMIN_SECRET) {
 		res.status(401).json({ error: 'Unauthorized' });
-		return next();
+		return;
 	}
 
 	var activeRaw = SpeakerListResource.getQueuesSnapshot();
@@ -81,10 +81,8 @@ module.exports.getSummary = function (req, res, next) {
 			activeMeetings: enrichOrgNames(activeRaw, nameByShort),
 			recentMeetingsLast30Days: enrichOrgNames(recentMeetings, nameByShort)
 		});
-		return next();
 	}, function (err) {
 		console.log('Usage summary error:', err);
 		res.status(500).json({ error: 'Failed to load usage statistics' });
-		return next(err);
 	});
 };

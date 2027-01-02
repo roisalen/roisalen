@@ -2,6 +2,7 @@
  * @jest-environment node
  */
 const request = require('supertest');
+const { MongoClient } = require('mongodb');
 const app = require('../../server');
 const { resetDatabase } = require('../helpers/mongo');
 
@@ -54,6 +55,22 @@ test('main speaker and reply are queued, advanced, logged and summarised', async
     expect.objectContaining({ _id: 'Kari', mainEntries: 1, replies: 0 }),
     expect.objectContaining({ _id: 'Ola', mainEntries: 0, replies: 1 }),
   ]));
+
+  const client = new MongoClient(process.env.MONGO_URI);
+  await client.connect();
+  try {
+    const replyLog = await client.db().collection('statistics').findOne({
+      organisation: 'it-flow',
+      name: 'Ola',
+      speakingType: 'reply',
+    });
+    expect(replyLog).toMatchObject({
+      replyToName: 'Kari',
+      replyToNumber: 1,
+    });
+  } finally {
+    await client.close();
+  }
 
   const usage = await request(app).get('/usage/summary').set('X-Admin-Secret', process.env.ROISALEN_ADMIN_SECRET);
   expect(usage.status).toBe(200);

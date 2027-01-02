@@ -1,6 +1,12 @@
 var db = require("./db");
 var SubjectResource = require('./subject-resource');
 
+var ALLOWED_GROUP_FIELDS = {
+	name: true,
+	group: true,
+	sex: true
+};
+
 function logRepresentativeSpoke(representative, organisation) {
 	var logEntry = representative;
 	delete logEntry._id;
@@ -20,15 +26,25 @@ function saveLogEntry(logEntry) {
 	});
 }
 
-function logRepresentativeReplied(representative, organisation) {
+function logRepresentativeReplied(representative, organisation, repliedToSpeaker) {
 	var logEntry = representative;
 	delete logEntry._id;
 	logEntry.speakingType = "reply";
 	logEntry.organisation = organisation;
+	if (repliedToSpeaker) {
+		logEntry.replyToName = repliedToSpeaker.name;
+		logEntry.replyToNumber = repliedToSpeaker.number;
+	}
 	saveLogEntry(logEntry);
 }
 
 function getRankedListByField(req, res, next) {
+	var field = req.params.field;
+	if (!ALLOWED_GROUP_FIELDS[field]) {
+		res.status(400).send('Invalid statistics field');
+		return;
+	}
+
 	var fromDate, toDate;
 	if(req.params.fromDate) {
 		var dateParams = req.params.fromDate.split('-');
@@ -55,7 +71,7 @@ function getRankedListByField(req, res, next) {
 	},
 	{ 
 		$group: { 
-			_id : "$" + req.params.field,
+			_id : "$" + field,
 			mainEntries: { 
 				$sum: { 
 					$cond : 
@@ -80,11 +96,9 @@ function getRankedListByField(req, res, next) {
 	{ $sort: {mainEntries: -1, replies: -1}}
 	]).toArray().then(function(groupsRanked) {
 		res.status(200).send(groupsRanked);
-		return next();
 	}, function(err) {
-		console.log("Statistics: Could not get aggregate of " + req.params.field + " , error: " + err);
+		console.log("Statistics: Could not get aggregate of " + field + " , error: " + err);
 		res.status(500).send();
-		return next(err);
 	});
 }
 
