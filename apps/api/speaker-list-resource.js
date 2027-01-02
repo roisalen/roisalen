@@ -14,7 +14,6 @@ function getSpeakerQueue(organisation) {
 module.exports.getList = function(req, res, next) {
 	var speakerQueue = getSpeakerQueue(req.header('X-organisation'));
 	res.status(200).send(speakerQueue.list);
-	return next();
 }
 
 module.exports.addSpeaker = function(req, res, next) {
@@ -27,10 +26,9 @@ module.exports.addSpeaker = function(req, res, next) {
 				}
 				speakerQueue.add(speaker);
 				res.status(200).send(speakerQueue.list);
-				return next();
+			} else {
+				res.status(500).send();
 			}
-			res.status(500).send();
-			return next();
 	}
 
 	RepresentativesResource.getSpeakerFromDB(
@@ -49,14 +47,13 @@ module.exports.addReply = function(req, res, next) {
 			var speaker = speakerQueue.get(speakerIndex);
             if (!speaker || !speaker.replies) {
                 res.status(500).send();
-                return next();
+                return;
             }
 			speaker.replies.push(replicant);
 			res.status(200).send(speakerQueue.list);
-			return next();
+			return;
 		}
 		res.status(500).send();
-		return next();
 	});
 };
 
@@ -68,8 +65,8 @@ module.exports.moveSpeaker = function(req, res, next) {
 
 	if (oldPlace > speakerQueue.size() || newPlace > speakerQueue.size() ||
 		oldPlace < 0 || newPlace < 0) {
-		res.status(500);
-		return next();
+		res.status(500).send();
+		return;
 	}
 	var speaker = speakerQueue.get(oldPlace);
 
@@ -93,7 +90,6 @@ module.exports.moveSpeaker = function(req, res, next) {
 	speakerQueue.add(speaker, newPlace);
 
 	res.status(200).send(speakerQueue.list);
-	return next();
 };
 
 function updateQueueWithNextSpeakerBasedOnSpeaker(currentSpeaker, speakerRank, speakerQueue) 
@@ -139,8 +135,8 @@ module.exports.nextSpeaker = function(req, res, next) {
 	var speaker = speakerQueue.get(speakerRank);
 
 	if (!speaker) {
-		res.status(500);
-		return next();
+		res.status(500).send();
+		return;
 	}
 
 	if (speaker.speaking) {
@@ -148,12 +144,15 @@ module.exports.nextSpeaker = function(req, res, next) {
 		updateQueueWithNextSpeakerBasedOnSpeaker(speaker, speakerRank, speakerQueue);
 	} else {
 		var currentReplicantIndex = getCurrentReplicantIndex(speaker.replies);
-		StatisticsService.logRepresentativeReplied(speaker.replies[currentReplicantIndex], organisation);
+		StatisticsService.logRepresentativeReplied(
+			speaker.replies[currentReplicantIndex],
+			organisation,
+			speaker
+		);
 		updateQueueWithNextSpeakerBasedOnReplicant(speaker, speakerRank, currentReplicantIndex, speakerQueue);
 	}
 
 	res.status(200).send(speakerQueue.list);
-	return next();
 }
 
 module.exports.removeSpeaker = function(req, res, next) {
@@ -163,14 +162,13 @@ module.exports.removeSpeaker = function(req, res, next) {
 	if (speakerRank < 0 || speakerRank >= speakerQueue.size())
 	{
 		res.status(404).send();
-		return next();
+		return;
 	}
 	var speaker = speakerQueue.get(speakerRank)
 	
 	removeSpeaker(speakerRank, speaker, speakerQueue);
 	
 	res.status(200).send(speakerQueue.list);
-	return next();
 }
 
 function removeSpeaker(speakerRank, speaker, speakerQueue) {
@@ -189,14 +187,14 @@ module.exports.deleteReply = function(req, res, next) {
 
 	if (!speaker) {
 		res.status(404).send();
-		return next;
+		return;
 	}
 
 	var replicant = speaker.replies[replicantRank];
 
 	if (!replicant) {
 		res.status(404).send();
-		return next;
+		return;
 	}
 	
 	if (replicant.speaking) {
@@ -205,7 +203,6 @@ module.exports.deleteReply = function(req, res, next) {
 	
 	speaker.replies.splice(replicantRank,1);
 	res.status(200).send(speakerQueue.list);
-	return next();
 }
 
 /**

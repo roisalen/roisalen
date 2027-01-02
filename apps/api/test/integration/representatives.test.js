@@ -27,8 +27,7 @@ describe('representatives', () => {
     expect(one.status).toBe(200);
     expect(one.body.name).toBe('B');
 
-    // Existing behaviour: unknown number answers 500, not 404
-    await request(app).get('/representatives/99').set(org).expect(500);
+    await request(app).get('/representatives/99').set(org).expect(404);
 
     await request(app).delete('/representatives/20').set(org).expect(200);
     expect((await request(app).get('/representatives').set(org)).body.map((r) => r.number)).toEqual([3]);
