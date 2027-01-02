@@ -44,7 +44,7 @@ To approve a PR, open its **Merge gate** check, follow the link to the run and c
 - A new PR with a new commit starts afresh: findings from the old PR come back only if the reviewers find them again. With the same commit, they follow along.
 - Reviews belong to the commit too. If another PR with another base had this commit and has since moved on, under another branch name, the gate can't see that its reviews were of a different diff. CI is not affected.
 - A PR is judged when its CI finishes or someone comments `/gate`. One that is already green stays green after you set `hold` or change `policy.json`, or if a reviewer adds a finding later. Comment `/gate` on open PRs to judge them again.
-- The gate notices when a comment from Bugbot has been deleted, or all comments of a security review. It doesn't notice when only some of a security review's comments are.
+- **The gate guards against mistakes, not against someone tampering with the reviews.** Anyone with write access can edit or delete a reviewer's comment, and agents post as the same user as the reviewers. The gate notices a deleted Bugbot comment, or when all comments of a security review are gone, but not an edited comment.
 - Cursor's review format is not documented. Text from Cursor that the gate doesn't recognise counts as a security finding.
 
 ### What only real PRs can prove
