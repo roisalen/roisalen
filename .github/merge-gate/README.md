@@ -14,8 +14,9 @@ Drafts get no result, which also blocks. Torkil can approve waiting PRs, never f
 
 ## For agents
 
-- **A finding:** fix it and resolve its thread. An old security finding counts as fixed only when the code it points at has changed.
+- **A finding:** fix it and resolve its thread. A finding counts as fixed only when the code it points at has changed. If you fixed it somewhere else, use `ask-torkil` as below.
 - **A finding you think is wrong, or "Needs Torkil":** add the label `ask-torkil` and comment `/gate`. The label can only send a PR to Torkil, never let it through.
+- **Target `main` from the start.** A branch or commit that has been in a PR with another base is blocked, because that base could have changed what CI ran. Open a new PR from a new branch, with a new commit.
 - **Judge again without a new commit:** comment `/gate`.
 - **Try it on any PR, read-only:** `GITHUB_TOKEN=$(gh auth token) GITHUB_REPOSITORY=roisalen/roisalen node .github/merge-gate/gate.mjs dry-run 21`
 - **Tests:** `node --test .github/merge-gate/gate.test.mjs`
@@ -32,7 +33,7 @@ The paths can't show everything. Before production, other web and API code passe
 6. **Test with PRs that must not pass** (list below).
 7. **Require the check `Merge gate`** in the `main` ruleset, with your app as its source. Any other source would let a PR fake it.
 
-To approve a PR, open its **Merge gate** check, follow the link to the run and choose **Review deployments**. A new commit needs a new approval.
+To approve a PR, open its **Merge gate** check, follow the link to the run and choose **Review deployments**. A new commit, or a new reason to wait, needs a new approval.
 
 `MERGE_GATE` values: `dry-run` shows results under Actions only, `on` reports them, and `hold` makes every PR wait for Torkil. Once the check is required, removing the variable blocks every merge.
 
@@ -41,6 +42,7 @@ To approve a PR, open its **Merge gate** check, follow the link to the run and c
 ### Known limits
 
 - A new PR with a new commit starts afresh: findings from the old PR come back only if the reviewers find them again. With the same commit, they follow along.
+- Reviews belong to the commit too. If another PR with another base had this commit and has since moved on, under another branch name, the gate can't see that its reviews were of a different diff. CI is not affected.
 - Cursor's review format is not documented. Text from Cursor that the gate doesn't recognise counts as a security finding.
 
 ### What only real PRs can prove

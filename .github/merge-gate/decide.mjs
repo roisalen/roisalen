@@ -143,22 +143,27 @@ function checkState(runs, { name, appId }) {
 }
 
 /**
- * Anything Cursor wrote counts as a security finding unless it is plainly from Bugbot or an ignored
- * automation. Cursor rewrites older reviews as "Stale comment" and drops the marker at the top, so
- * the links further down are read too. Empty bodies are replies in a thread.
+ * Who wrote a text from Cursor: "security" unless it is plainly from Bugbot or an ignored automation.
+ * Cursor rewrites older reviews as "Stale comment" and drops the marker at the top, so the links
+ * further down are read too. Empty bodies are replies in a thread.
  */
-function isSecurityText(policy, body) {
-  if (!body?.trim()) return false;
+function sourceOf(policy, body) {
+  if (!body?.trim()) return 'nobody';
   const ids = [...body.matchAll(/(?:CURSOR_AUTOMATION_ID: |cursor\.com\/automations\/)([0-9a-f]{8}-[0-9a-f-]{27})/g)];
-  if (ids.length > 0) return ids.some(([, id]) => !policy.ignoredAutomations.includes(id));
-  return !/<!-- BUGBOT_(REVIEW|BUG_ID)|cursor\.com\/bugbot/.test(body);
+  if (ids.length > 0) return ids.some(([, id]) => !policy.ignoredAutomations.includes(id)) ? 'security' : 'nobody';
+  return /<!-- BUGBOT_(REVIEW|BUG_ID)|cursor\.com\/bugbot/.test(body) ? 'Bugbot' : 'security';
 }
 
-/** The security check says "success" even when it finds something, so its reviews are read too. */
-function securityFindings(policy, { reviews, threads, headSha }) {
+const needsTorkil = (body) => /needs torkil/i.test(body);
+
+/**
+ * The checks are not enough. The security check says "success" even when it finds something, and
+ * Bugbot looks only at what is new since its last review, so an earlier finding can drop out.
+ */
+function reviewFindings(policy, { reviews, threads, headSha }) {
   const findings = [];
   for (const review of reviews) {
-    if (review.user?.login !== 'cursor[bot]' || !isSecurityText(policy, review.body)) continue;
+    if (review.user?.login !== 'cursor[bot]' || sourceOf(policy, review.body) !== 'security') continue;
     // A dismissed review still counts: dismissing is not a way to dispute a finding.
     if (review.state === 'APPROVED') continue;
     const own = threads.filter((thread) => thread.reviewId === review.id);
@@ -166,9 +171,10 @@ function securityFindings(policy, { reviews, threads, headSha }) {
     else if (own.length === 0) findings.push('an earlier security finding has no thread that shows it was fixed');
   }
   for (const thread of threads) {
-    if (thread.author !== 'cursor' || !isSecurityText(policy, thread.body)) continue;
-    if (!thread.isResolved) findings.push(`\`${thread.path}\`: unresolved security thread`);
-    else if (!thread.isOutdated) findings.push(`\`${thread.path}\`: security thread resolved, but the code it points at did not change`);
+    const source = sourceOf(policy, thread.body);
+    if (thread.author !== 'cursor' || source === 'nobody' || (source === 'Bugbot' && needsTorkil(thread.body))) continue;
+    if (!thread.isResolved) findings.push(`\`${thread.path}\`: unresolved ${source} thread`);
+    else if (!thread.isOutdated) findings.push(`\`${thread.path}\`: ${source} thread resolved, but the code it points at did not change`);
   }
   return [...new Set(findings)];
 }
@@ -192,7 +198,10 @@ function judgeReviews(policy, input) {
     reasons.push(['neutral', 'failure'].includes(states.quality) ? finding(text) : block(text));
   }
   if (input.threadsTruncated) reasons.push(finding('too many review threads to read them all'));
-  reasons.push(...securityFindings(policy, input).map(finding));
+  reasons.push(...reviewFindings(policy, input).map(finding));
+  for (const { author, body, path } of input.threads) {
+    if (author === 'cursor' && sourceOf(policy, body) === 'Bugbot' && needsTorkil(body)) reasons.push(hold(`\`${path}\`: Bugbot says it needs Torkil`));
+  }
   return reasons;
 }
 
@@ -203,6 +212,9 @@ export function decide(policy, input) {
   if (!['pre-production', 'production'].includes(policy.stage)) throw new Error(`Unknown stage: ${policy.stage}`);
   const reasons = [...judgeReviews(policy, input), ...judgeFiles(policy, input)].filter(Boolean);
   if (input.baseBranch !== policy.baseBranch) reasons.push(block(`the PR does not target \`${policy.baseBranch}\``));
+  if (input.otherBase) {
+    reasons.push(block('this branch or commit has been in a PR with another base, so its checks can\'t be trusted. Open a new PR from a new branch, with a new commit'));
+  }
   if (input.fromFork) reasons.push(hold('the PR comes from a fork'));
   if (input.holdEverything) reasons.push(hold('the gate is set to hold every PR'));
   if (input.labels.includes(policy.askLabel)) reasons.push(hold(`the PR has the label \`${policy.askLabel}\``));

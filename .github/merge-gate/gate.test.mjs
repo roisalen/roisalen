@@ -29,7 +29,7 @@ const run = (name, appId, conclusion = 'success', status = 'completed') => ({
   check_suite: { id: CI_SUITE },
 });
 const CI_SUITE = 501;
-const ciRun = (run_number, check_suite_id, path = ci.workflow) => ({ run_number, check_suite_id, path });
+const ciRun = (run_number, check_suite_id, path = ci.workflow, head_branch = 'feature', full_name = 'o/r') => ({ run_number, check_suite_id, path, head_branch, head_repository: { full_name } });
 const green = () => [run(ci.name, ACTIONS), run(quality.name, CURSOR), run(security.name, CURSOR)];
 const withRun = (changed) => [...green().filter((r) => r.name !== changed.name), changed];
 const modified = (filename) => ({ filename, status: 'modified' });
@@ -174,9 +174,23 @@ describe('review findings', () => {
     assert.equal(verdict({ checkRuns, labels: ['ask-torkil'] }), 'hold');
   });
 
-  test('approvals, Bugbot threads and the paused approver are not security findings', () => {
-    const bugbot = thread({ body: '<!-- BUGBOT_BUG_ID: 1 -->', reviewId: 2 });
-    assert.equal(verdict({ reviews: [review(HEAD, SECURITY_ID, 'APPROVED'), review(HEAD, APPROVER_ID)], threads: [bugbot] }), 'pass');
+  test('approvals and the paused approver are not findings', () => {
+    assert.equal(verdict({ reviews: [review(HEAD, SECURITY_ID, 'APPROVED'), review(HEAD, APPROVER_ID)] }), 'pass');
+  });
+
+  const bugbot = (title, overrides) => thread({ body: `### ${title}\n<!-- BUGBOT_BUG_ID: 1 -->`, reviewId: 2, ...overrides });
+  test('a Bugbot finding stays until its code changed, even when the newest Bugbot check is green', () => {
+    assert.equal(verdict({ threads: [bugbot('Bug')] }), 'block');
+    assert.equal(verdict({ threads: [bugbot('Bug', { isResolved: true })] }), 'block');
+    assert.equal(verdict({ threads: [bugbot('Bug', { isResolved: true })], labels: ['ask-torkil'] }), 'hold');
+    assert.equal(verdict({ threads: [bugbot('Bug', { isResolved: true, isOutdated: true })] }), 'pass');
+  });
+
+  test('"Needs Torkil" from Bugbot waits for him whatever happens to the thread', () => {
+    for (const state of [{}, { isResolved: true }, { isResolved: true, isOutdated: true }]) {
+      assert.equal(verdict({ threads: [bugbot('Needs Torkil: new button', state)] }), 'hold');
+    }
+    assert.equal(verdict({ threads: [thread({ body: `${thread().body} Needs Torkil` })] }), 'block', 'a security finding');
   });
 
   test('too many threads to read blocks', () => assert.equal(verdict({ threadsTruncated: true }), 'block'));
@@ -243,6 +257,7 @@ describe('which files wait', () => {
   });
 
   test('forks, the label and the stop switch wait, another base branch blocks', () => {
+    assert.equal(verdict({ otherBase: true, approved: true }), 'block');
     assert.equal(verdict({ fromFork: true }), 'hold');
     assert.equal(verdict({ labels: ['ask-torkil'] }), 'hold');
     assert.equal(verdict({ holdEverything: true }), 'hold');
@@ -349,10 +364,10 @@ describe('the whole gate against a fake GitHub', () => {
       changed_files: state.files.length,
       labels: state.labels.map((name) => ({ name })),
       base: { ref: 'main', sha: OLDER, repo: { full_name: 'o/r' } },
-      head: { sha: state.head, repo: { full_name: 'o/r' } },
+      head: { sha: state.head, ref: 'feature', repo: { full_name: 'o/r' } },
     });
     const routes = {
-      '/repos/o/r/pulls': () => [pr(), ...(state.closed ? [{ ...pr(), number: 6, state: 'closed' }] : [])],
+      '/repos/o/r/pulls': () => [pr(), ...(state.closed ? [{ ...pr(), number: 6, state: 'closed', ...state.closedPr }] : [])],
       '/repos/o/r/pulls/6/reviews': () => state.closed,
       '/repos/o/r/pulls/7': () => {
         state.onPr?.(state);
@@ -364,7 +379,7 @@ describe('the whole gate against a fake GitHub', () => {
       '/repos/o/r/actions/runs': () => ({ workflow_runs: state.ciRuns }),
       '/repos/o/r/actions/runs/99/approvals': () => state.approvals,
       '/graphql': () => ({
-        data: { repository: { pullRequest: { reviewThreads: {
+        data: { repository: { pullRequest: { timelineItems: { nodes: state.baseChanges ?? [] }, reviewThreads: {
           pageInfo: { hasNextPage: false },
           nodes: state.threads.map((t) => ({ ...t, comments: { nodes: [{ body: t.body, author: { login: t.author }, pullRequestReview: { databaseId: t.reviewId } }] } })),
         } } } },
@@ -457,6 +472,24 @@ describe('the whole gate against a fake GitHub', () => {
     assert.equal(await assessed({ ...two('success', 'success'), ciRuns: [] }), 'block');
   });
 
+  test('CI from another branch or repo with the same commit does not count', async () => {
+    assert.equal(await assessed({ ciRuns: [ciRun(1, CI_SUITE, ci.workflow, 'other')] }), 'block');
+    assert.equal(await assessed({ ciRuns: [ciRun(1, CI_SUITE, ci.workflow, 'feature', 'fork/r')] }), 'block');
+  });
+
+  test('a branch or commit that has been in a PR with another base is blocked', async () => {
+    const evil = { base: { ref: 'evil', repo: { full_name: 'o/r' } } };
+    const elsewhere = (ref, sha) => ({ head: { ref, sha, repo: { full_name: 'o/r' } } });
+    const other = (closedPr) => assessed({ closed: [], closedPr }, { event: { issue: { number: 7 } } });
+    assert.equal(await other({ ...evil, ...elsewhere('feature', OLDER) }), 'block');
+    assert.equal(await other({ ...evil, ...elsewhere('other', HEAD) }), 'block');
+    assert.equal(await other({ ...evil, ...elsewhere('other', OLDER) }), 'pass');
+    assert.equal(await other(elsewhere('feature', OLDER)), 'pass');
+    const earlier = { closed: [review(OLDER)], closedPr: elsewhere('feature', OLDER) };
+    assert.equal(await assessed(earlier, { event: { issue: { number: 7 } } }), 'pass', 'findings follow the commit, not the branch');
+    assert.equal(await assessed({ baseChanges: [{ __typename: 'BaseRefChangedEvent' }] }), 'block');
+  });
+
   test('a newer CI run that has not reported yet is waited for', async () => {
     const ciRuns = [ciRun(1, CI_SUITE), ciRun(2, CI_SUITE + 1)];
     assert.equal(await assessed({ ciRuns }), 'block');
@@ -503,10 +536,15 @@ describe('the whole gate against a fake GitHub', () => {
   });
 
   test('reports with the app token, and waiting is not a passing conclusion', async () => {
-    const expected = { pass: 'success', hold: 'action_required', block: 'failure' };
-    for (const [VERDICT, conclusion] of Object.entries(expected)) {
-      const state = await fakeGitHub();
-      await gate(state, 'report', { env: { VERDICT, DETAILS: 'why' } });
+    const cases = [
+      [{}, 'success'],
+      [{ files: [modified('fly.toml')] }, 'action_required'],
+      [{ threads: [thread()] }, 'failure'],
+      [{ checkRuns: [] }, 'failure'],
+    ];
+    for (const [overrides, conclusion] of cases) {
+      const state = await fakeGitHub(overrides);
+      await gate(state, 'report');
       assert.deepEqual(
         state.posted.map((c) => [c.name, c.head_sha, c.conclusion, c.token]),
         [['Merge gate', HEAD, conclusion, 'Bearer app']],
@@ -514,21 +552,49 @@ describe('the whole gate against a fake GitHub', () => {
     }
   });
 
+  test('a slow run reports the state now, not what it found earlier', async () => {
+    const state = await fakeGitHub();
+    assert.equal((await gate(state, 'assess')).outputs.verdict, 'pass');
+    state.threads = [thread()];
+    await gate(state, 'report');
+    assert.equal(state.posted[0].conclusion, 'failure');
+
+    state.head = 'c'.repeat(40);
+    assert.match((await gate(state, 'report')).stderr, /changed after it was judged/);
+    assert.equal(state.posted.length, 1);
+  });
+
+  /** Asks Torkil first, as the workflow does, then finalizes with what he was asked about. */
+  async function finalizeAfterAsking(state, { change = {}, env = {} } = {}) {
+    const { outputs } = await gate(state, 'assess');
+    assert.equal(outputs.verdict, 'hold');
+    Object.assign(state, change);
+    return gate(state, 'finalize', { env: { REASONS: outputs.reasons, ...env } });
+  }
+
   const waiting = { files: [modified('fly.toml')], approvals: [{ state: 'approved', user: TORKIL, environments: [{ name: 'torkil-approval' }] }] };
   test("Torkil's approval turns a waiting PR green", async () => {
     const state = await fakeGitHub(waiting);
-    await gate(state, 'finalize');
+    await finalizeAfterAsking(state);
     assert.equal(state.posted[0].conclusion, 'success');
   });
 
+  test('an approval does not cover a reason Torkil was not shown', async () => {
+    const state = await fakeGitHub({ ...waiting, labels: ['ask-torkil'] });
+    const { code, stderr } = await finalizeAfterAsking(state, { change: { threads: [thread()] } });
+    assert.notEqual(code, 0);
+    assert.match(stderr, /reasons to wait changed/);
+    assert.equal(state.posted.length, 0);
+  });
+
   test('no approval, a new commit or a re-run after approval reports nothing', async () => {
-    for (const [error, overrides, env] of [
+    for (const [error, change, env] of [
       [/No approval/, { approvals: [] }],
-      [/changed after the approval/, { head: 'c'.repeat(40) }],
+      [/changed after it was judged/, { head: 'c'.repeat(40) }],
       [/No approval/, {}, { GITHUB_RUN_ATTEMPT: '2' }],
     ]) {
-      const state = await fakeGitHub({ ...waiting, ...overrides });
-      const { code, stderr } = await gate(state, 'finalize', { env });
+      const state = await fakeGitHub(waiting);
+      const { code, stderr } = await finalizeAfterAsking(state, { change, env });
       assert.notEqual(code, 0);
       assert.match(stderr, error);
       assert.equal(state.posted.length, 0);
@@ -536,8 +602,8 @@ describe('the whole gate against a fake GitHub', () => {
   });
 
   test('an approval does not cover CI that failed in the meantime', async () => {
-    const state = await fakeGitHub({ ...waiting, checkRuns: withRun(run(ci.name, ACTIONS, 'failure')) });
-    await gate(state, 'finalize');
+    const state = await fakeGitHub(waiting);
+    await finalizeAfterAsking(state, { change: { checkRuns: withRun(run(ci.name, ACTIONS, 'failure')) } });
     assert.equal(state.posted[0].conclusion, 'failure');
   });
 });
@@ -572,6 +638,15 @@ describe('the workflow file', () => {
     assert.doesNotMatch(workflow.replaceAll('permission-checks: write', ''), /: write/);
     for (const [name, text] of Object.entries(jobs)) {
       if (text.includes('secrets.')) assert.match(text, /^ {4}environment: merge-gate$/m, name);
+    }
+  });
+
+  test('every job gets what the script reads', () => {
+    for (const [job, names] of [
+      ['report', ['GITHUB_TOKEN', 'MERGE_GATE', 'MERGE_GATE_APP_TOKEN', 'PR_NUMBER', 'PR_SHA']],
+      ['finalize', ['GITHUB_TOKEN', 'MERGE_GATE', 'MERGE_GATE_APP_TOKEN', 'PR_NUMBER', 'PR_SHA', 'REASONS']],
+    ]) {
+      for (const name of names) assert.match(jobs[job], new RegExp(`^ {10}${name}: `, 'm'), `${job} ${name}`);
     }
   });
 
