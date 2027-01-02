@@ -30,7 +30,7 @@ const run = (name, appId, conclusion = 'success', status = 'completed') => ({
   check_suite: { id: CI_SUITE },
 });
 const CI_SUITE = 501;
-const ciRun = (run_number, check_suite_id, path = ci.workflow, head_branch = 'feature', full_name = 'o/r') => ({ run_number, check_suite_id, path, head_branch, head_repository: { full_name } });
+const ciRun = (run_number, check_suite_id, path = ci.workflow, head_branch = 'feature', full_name = 'o/r', conclusion = 'success') => ({ status: 'completed', conclusion, run_number, check_suite_id, path, head_branch, head_repository: { full_name } });
 const green = () => [run(ci.name, ACTIONS), run(quality.name, CURSOR), run(security.name, CURSOR)];
 const withRun = (changed) => [...green().filter((r) => r.name !== changed.name), changed];
 const modified = (filename) => ({ filename, status: 'modified' });
@@ -187,6 +187,14 @@ describe('review findings', () => {
     assert.equal(verdict({ threads: [bugbot(`Bug about cursor.com/automations/${APPROVER_ID}`)] }), 'block');
     assert.equal(verdict({ threads: [bugbot('Bug', { isResolved: true })], labels: ['ask-torkil'] }), 'hold');
     assert.equal(verdict({ threads: [bugbot('Bug', { isResolved: true, isOutdated: true })] }), 'pass');
+  });
+
+  test('deleting a Bugbot comment does not clear its finding', () => {
+    const reviews = [{ ...review(OLDER), id: 2, body: '<!-- BUGBOT_REVIEW -->\nCursor Bugbot has reviewed your changes and found 2 potential issues.' }];
+    const fixed = bugbot('Bug', { isResolved: true, isOutdated: true });
+    assert.equal(verdict({ reviews, threads: [fixed, fixed] }), 'pass');
+    assert.equal(verdict({ reviews, threads: [fixed] }), 'block');
+    assert.equal(verdict({ reviews, threads: [fixed, { ...fixed, reviewId: 3 }] }), 'block', 'only a reply is left');
   });
 
   test('"Needs Torkil" from Bugbot waits for him whatever happens to the thread', () => {
@@ -476,6 +484,8 @@ describe('the whole gate against a fake GitHub', () => {
     assert.equal(await assessed(two('failure', 'success')), 'pass');
     assert.equal(await assessed(two('success', 'failure')), 'block');
 
+    const forged = [ciRun(9, 2, ci.workflow, 'feature', 'o/r', 'failure')];
+    assert.equal(await assessed({ ...two('failure', 'success'), ciRuns: forged }), 'block', 'a forged CI OK in the real suite');
     const faked = [ciRun(8, 1), ciRun(9, 2, '.github/workflows/fake.yml')];
     assert.equal(await assessed({ ...two('failure', 'success'), ciRuns: faked }), 'block');
     assert.equal(await assessed({ ...two('success', 'success'), ciRuns: [] }), 'block');

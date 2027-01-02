@@ -104,7 +104,8 @@ async function collectFiles(pr) {
 /**
  * A commit can have several CI runs, for example when a draft is marked ready. Only the newest one
  * counts, and only from this branch and the real CI file: another workflow could have a job with the
- * same name.
+ * same name. The run's own result must be green too, because any workflow that may write checks can
+ * post a second "CI OK" in the same suite.
  */
 async function currentCheckRuns({ head }) {
   const { ci } = policy.requiredChecks;
@@ -115,7 +116,11 @@ async function currentCheckRuns({ head }) {
   );
   const newest = own.sort((a, b) => b.run_number - a.run_number)[0];
   const checks = await all(`/commits/${headSha}/check-runs?filter=latest`, 'check_runs');
-  return checks.filter((check) => check.name !== ci.name || (newest && check.check_suite.id === newest.check_suite_id));
+  const others = checks.filter((check) => check.name !== ci.name);
+  if (!newest) return others;
+  const { status, conclusion } = newest;
+  const reported = checks.filter((check) => check.name === ci.name && check.check_suite.id === newest.check_suite_id);
+  return reported.length > 0 ? [...others, ...reported, { name: ci.name, app: { id: ci.appId }, status, conclusion }] : others;
 }
 
 async function judge(pr, changes, approved = false) {

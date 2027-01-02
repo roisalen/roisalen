@@ -174,6 +174,12 @@ function reviewFindings(policy, { reviews, threads, headSha }) {
     if (review.commit_id === headSha) add(`review ${review.id}`, 'the security review reported a finding on this commit');
     else if (own.length === 0) add(`review ${review.id}`, 'an earlier security finding has no thread that shows it was fixed');
   }
+  for (const review of reviews) {
+    if (review.user?.login !== 'cursor[bot]' || sourceOf(policy, review.body) !== 'Bugbot') continue;
+    const reported = Number(/found (\d+) potential issue/.exec(review.body)?.[1] ?? 0);
+    const left = threads.filter((thread) => thread.reviewId === review.id).length;
+    if (left < reported) add(`review ${review.id}`, `Bugbot reported ${reported} issues in a review, but only ${left} of its threads are left`);
+  }
   for (const thread of threads) {
     const source = sourceOf(policy, thread.body);
     if (thread.author !== 'cursor' || source === 'nobody' || (source === 'Bugbot' && needsTorkil(thread.body))) continue;
