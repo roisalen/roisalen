@@ -76,6 +76,18 @@ async function collectFiles(pr) {
   return { files, packages };
 }
 
+/**
+ * A commit can have several CI runs, for example when a draft is marked ready. Only the newest one
+ * counts, and only from the real CI file: another workflow could have a job with the same name.
+ */
+async function currentCheckRuns(headSha) {
+  const { ci } = policy.requiredChecks;
+  const runs = await all(`/actions/runs?event=pull_request&head_sha=${headSha}`, 'workflow_runs');
+  const newest = runs.filter((run) => run.path === ci.workflow).sort((a, b) => b.run_number - a.run_number)[0];
+  const checks = await all(`/commits/${headSha}/check-runs?filter=latest`, 'check_runs');
+  return checks.filter((check) => check.name !== ci.name || (newest && check.check_suite.id === newest.check_suite_id));
+}
+
 async function judge(pr, changes, approved = false) {
   const headSha = pr.head.sha;
   return decide(policy, {
@@ -88,7 +100,7 @@ async function judge(pr, changes, approved = false) {
     fromFork: pr.head.repo?.full_name !== pr.base.repo.full_name,
     labels: pr.labels.map((label) => label.name),
     holdEverything: env.MERGE_GATE?.toLowerCase() === 'hold',
-    checkRuns: await all(`/commits/${headSha}/check-runs?filter=latest`, 'check_runs'),
+    checkRuns: await currentCheckRuns(headSha),
     reviews: await all(`/pulls/${pr.number}/reviews`),
   });
 }

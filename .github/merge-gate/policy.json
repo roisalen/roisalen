@@ -6,7 +6,7 @@
   "approvalEnvironment": "torkil-approval",
   "approvers": [{ "login": "torkilv", "id": 1055727 }],
   "requiredChecks": {
-    "ci": { "name": "CI OK", "appId": 15368 },
+    "ci": { "name": "CI OK", "appId": 15368, "workflow": ".github/workflows/ci.yml" },
     "quality": { "name": "Cursor Bugbot", "appId": 1210556 },
     "security": { "name": "Cursor Security Agent: Security Reviewer", "appId": 1210556 }
   },

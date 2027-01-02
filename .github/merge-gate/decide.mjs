@@ -117,7 +117,7 @@ function judgeFiles(policy, input) {
   return reasons;
 }
 
-/** `runs` holds only the newest run per check suite, so more than one means more than one source. */
+/** If a check appears more than once, all of them must have succeeded. */
 function checkState(runs, { name, appId }) {
   const own = runs.filter((run) => run.name === name && run.app?.id === appId);
   if (own.length === 0) return 'missing';

@@ -21,7 +21,15 @@ const SECURITY_ID = 'b3b72ee4-d6ff-11f1-ba91-f63b1661ac50';
 const APPROVER_ID = 'b3f69f0b-d6ff-11f1-ba91-f63b1661ac50';
 const TORKIL = { login: 'torkilv', id: 1055727 };
 
-const run = (name, appId, conclusion = 'success', status = 'completed') => ({ name, app: { id: appId }, conclusion, status });
+const run = (name, appId, conclusion = 'success', status = 'completed') => ({
+  name,
+  app: { id: appId },
+  conclusion,
+  status,
+  check_suite: { id: CI_SUITE },
+});
+const CI_SUITE = 501;
+const ciRun = (run_number, check_suite_id, path = ci.workflow) => ({ run_number, check_suite_id, path });
 const green = () => [run(ci.name, ACTIONS), run(quality.name, CURSOR), run(security.name, CURSOR)];
 const withRun = (changed) => [...green().filter((r) => r.name !== changed.name), changed];
 const modified = (filename) => ({ filename, status: 'modified' });
@@ -279,7 +287,7 @@ describe('the whole gate against a fake GitHub', () => {
   after(() => servers.forEach((server) => server.close()));
 
   async function fakeGitHub(overrides = {}) {
-    const state = { head: HEAD, draft: false, labels: [], files: [modified('README.md')], checkRuns: green(), reviews: [], threads: [], approvals: [], posted: [], ...overrides };
+    const state = { head: HEAD, draft: false, labels: [], files: [modified('README.md')], checkRuns: green(), reviews: [], threads: [], approvals: [], ciRuns: [ciRun(1, CI_SUITE)], posted: [], ...overrides };
     const pr = () => ({
       number: 7,
       state: 'open',
@@ -299,6 +307,7 @@ describe('the whole gate against a fake GitHub', () => {
       '/repos/o/r/pulls/7/files': () => state.files,
       '/repos/o/r/pulls/7/reviews': () => state.reviews,
       [`/repos/o/r/commits/${HEAD}/check-runs`]: () => ({ check_runs: state.checkRuns }),
+      '/repos/o/r/actions/runs': () => ({ workflow_runs: state.ciRuns }),
       '/repos/o/r/actions/runs/99/approvals': () => state.approvals,
       '/graphql': () => ({
         data: { repository: { pullRequest: { reviewThreads: {
@@ -375,6 +384,26 @@ describe('the whole gate against a fake GitHub', () => {
     assert.equal(await assessed({ reviews: [review(HEAD)], threads: [thread()] }), 'block');
     assert.equal(await assessed({ checkRuns: green().slice(0, 2) }), 'block');
     assert.equal(await assessed({ checkRuns: withRun(run(security.name, ACTIONS)) }), 'block');
+  });
+
+  test('only the newest run of the real CI file counts', async () => {
+    const inSuite = (id, conclusion) => ({ ...run(ci.name, ACTIONS, conclusion), check_suite: { id } });
+    const reviews = green().slice(1);
+    const two = (older, newer) => ({
+      checkRuns: [inSuite(1, older), inSuite(2, newer), ...reviews],
+      ciRuns: [ciRun(8, 1), ciRun(9, 2)],
+    });
+    assert.equal(await assessed(two('failure', 'success')), 'pass');
+    assert.equal(await assessed(two('success', 'failure')), 'block');
+
+    const faked = [ciRun(8, 1), ciRun(9, 2, '.github/workflows/fake.yml')];
+    assert.equal(await assessed({ ...two('failure', 'success'), ciRuns: faked }), 'block');
+    assert.equal(await assessed({ ...two('success', 'success'), ciRuns: [] }), 'block');
+  });
+
+  test('a newer CI run that has not reported yet is waited for', async () => {
+    const ciRuns = [ciRun(1, CI_SUITE), ciRun(2, CI_SUITE + 1)];
+    assert.equal(await assessed({ ciRuns }), 'block');
   });
 
   test('waits for a review that is still running', async () => {
@@ -470,6 +499,11 @@ describe('the workflow file', () => {
     const triggers = workflow.split(/^on:\n/m)[1].split(/^permissions:/m)[0];
     assert.deepEqual(triggers.match(/^ {2}\w+/gm).map((t) => t.trim()), ['workflow_run', 'issue_comment']);
     assert.doesNotMatch(workflow, /^\s+(ref|repository):/m);
+  });
+
+  test('only CI runs the gate judges can replace a run that waits for Torkil', () => {
+    const group = /^ {2}group: (.*)$/m.exec(workflow)[1];
+    assert.match(group, /github\.event\.workflow_run\.event == 'pull_request' && .* \|\| github\.run_id \}\}$/);
   });
 
   test('no job may write, and the key is only reachable in the merge-gate environment', () => {

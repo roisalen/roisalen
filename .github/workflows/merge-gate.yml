@@ -16,10 +16,10 @@ on:
 
 permissions: {}
 
-# A newer commit replaces a run that is still waiting for Torkil. Comments never do, or any comment
-# on the PR would cancel his pending approval.
+# A newer commit replaces a run that is still waiting for Torkil. Events the gate doesn't judge, and
+# comments, must not: they would cancel his pending approval.
 concurrency:
-  group: merge-gate-${{ github.event_name == 'workflow_run' && format('{0}-{1}', github.event.workflow_run.head_repository.full_name, github.event.workflow_run.head_branch) || github.run_id }}
+  group: merge-gate-${{ github.event.workflow_run.event == 'pull_request' && format('{0}-{1}', github.event.workflow_run.head_repository.full_name, github.event.workflow_run.head_branch) || github.run_id }}
   cancel-in-progress: true
 
 jobs:
@@ -37,6 +37,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
+      actions: read
       checks: read
       contents: read
       pull-requests: read
