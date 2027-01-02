@@ -17,4 +17,4 @@ function serverVersion() {
   return withClient(async (db) => (await db.command({ buildInfo: 1 })).version);
 }
 
-module.exports = { resetDatabase, serverVersion };
+module.exports = { resetDatabase, serverVersion, withClient };
