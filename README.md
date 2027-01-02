@@ -17,6 +17,7 @@ Node 24 (`nvm use`). npm enforces it (`engine-strict`).
 
 ```bash
 npm ci
+npm run verify    # lint, typecheck, unit tests, web build (see AGENTS.md)
 npm run lint
 npm run typecheck # TypeScript check of the web app
 npm test          # API (Jest, starts a throwaway mongod) + web (Vitest)
