@@ -1,8 +1,45 @@
 var SpeakerQueue = require("./models/speakerqueue");
 var RepresentativesResource = require("./representatives-resource");
 var StatisticsService = require('./statistics-resource');
+var SpeakerQueueStore = require('./speaker-queue-store');
 
+// Reads are served from here. Every change is also saved, so the queues survive a restart.
 var speakerQueues = {};
+var queuesLoaded = false;
+var loading = null;
+
+function loadQueues() {
+	if (!loading) {
+		loading = SpeakerQueueStore.loadAll().then(function(savedQueues) {
+			savedQueues.forEach(function(saved) {
+				getSpeakerQueue(saved._id).list = saved.list;
+			});
+			queuesLoaded = true;
+		}).catch(function(err) {
+			loading = null;
+			throw err;
+		});
+	}
+	return loading;
+}
+
+module.exports.loadQueues = loadQueues;
+
+/**
+ * Until the saved queues are loaded, answering would show a running meeting as empty,
+ * and a change would overwrite its saved queue.
+ */
+module.exports.requireLoadedQueues = function(req, res, next) {
+	if (queuesLoaded) {
+		return next();
+	}
+	loadQueues().then(function() {
+		next();
+	}, function(err) {
+		console.log('Speaker queues not loaded: ' + err.message);
+		res.status(503).send();
+	});
+};
 
 function getSpeakerQueue(organisation) {
 	if (!speakerQueues[organisation]) {
@@ -25,6 +62,7 @@ module.exports.addSpeaker = function(req, res, next) {
 					speaker.speaking = true;
 				}
 				speakerQueue.add(speaker);
+				SpeakerQueueStore.save(req.header('X-organisation'), speakerQueue.list);
 				res.status(200).send(speakerQueue.list);
 			} else {
 				res.status(500).send();
@@ -50,6 +88,7 @@ module.exports.addReply = function(req, res, next) {
                 return;
             }
 			speaker.replies.push(replicant);
+			SpeakerQueueStore.save(req.header('X-organisation'), speakerQueue.list);
 			res.status(200).send(speakerQueue.list);
 			return;
 		}
@@ -88,6 +127,7 @@ module.exports.moveSpeaker = function(req, res, next) {
 
 	speakerQueue.removeAt(oldPlace);
 	speakerQueue.add(speaker, newPlace);
+	SpeakerQueueStore.save(req.header('X-organisation'), speakerQueue.list);
 
 	res.status(200).send(speakerQueue.list);
 };
@@ -151,6 +191,7 @@ module.exports.nextSpeaker = function(req, res, next) {
 		);
 		updateQueueWithNextSpeakerBasedOnReplicant(speaker, speakerRank, currentReplicantIndex, speakerQueue);
 	}
+	SpeakerQueueStore.save(organisation, speakerQueue.list);
 
 	res.status(200).send(speakerQueue.list);
 }
@@ -167,6 +208,7 @@ module.exports.removeSpeaker = function(req, res, next) {
 	var speaker = speakerQueue.get(speakerRank)
 	
 	removeSpeaker(speakerRank, speaker, speakerQueue);
+	SpeakerQueueStore.save(req.header('X-organisation'), speakerQueue.list);
 	
 	res.status(200).send(speakerQueue.list);
 }
@@ -202,6 +244,7 @@ module.exports.deleteReply = function(req, res, next) {
 	} 
 	
 	speaker.replies.splice(replicantRank,1);
+	SpeakerQueueStore.save(req.header('X-organisation'), speakerQueue.list);
 	res.status(200).send(speakerQueue.list);
 }
 
