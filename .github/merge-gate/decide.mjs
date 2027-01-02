@@ -142,13 +142,23 @@ function checkState(runs, { name, appId }) {
   return conclusions.length === 1 ? conclusions[0] : conclusions.filter((c) => c !== 'success').join(', ');
 }
 
+/**
+ * Anything Cursor wrote counts as a security finding unless it is plainly from Bugbot or an ignored
+ * automation. Cursor rewrites older reviews as "Stale comment" and drops the marker at the top, so
+ * the links further down are read too. Empty bodies are replies in a thread.
+ */
+function isSecurityText(policy, body) {
+  if (!body?.trim()) return false;
+  const ids = [...body.matchAll(/(?:CURSOR_AUTOMATION_ID: |cursor\.com\/automations\/)([0-9a-f]{8}-[0-9a-f-]{27})/g)];
+  if (ids.length > 0) return ids.some(([, id]) => !policy.ignoredAutomations.includes(id));
+  return !/<!-- BUGBOT_(REVIEW|BUG_ID)|cursor\.com\/bugbot/.test(body);
+}
+
 /** The security check says "success" even when it finds something, so its reviews are read too. */
 function securityFindings(policy, { reviews, threads, headSha }) {
-  const automation = (body) => /CURSOR_AUTOMATION_ID: ([0-9a-f-]+)/.exec(body ?? '')?.[1];
   const findings = [];
   for (const review of reviews) {
-    const id = automation(review.body);
-    if (review.user?.login !== 'cursor[bot]' || !id || policy.ignoredAutomations.includes(id)) continue;
+    if (review.user?.login !== 'cursor[bot]' || !isSecurityText(policy, review.body)) continue;
     // A dismissed review still counts: dismissing is not a way to dispute a finding.
     if (review.state === 'APPROVED') continue;
     const own = threads.filter((thread) => thread.reviewId === review.id);
@@ -156,8 +166,7 @@ function securityFindings(policy, { reviews, threads, headSha }) {
     else if (own.length === 0) findings.push('an earlier security finding has no thread that shows it was fixed');
   }
   for (const thread of threads) {
-    if (thread.author !== 'cursor' || /BUGBOT_BUG_ID/.test(thread.body)) continue;
-    if (policy.ignoredAutomations.includes(automation(thread.body))) continue;
+    if (thread.author !== 'cursor' || !isSecurityText(policy, thread.body)) continue;
     if (!thread.isResolved) findings.push(`\`${thread.path}\`: unresolved security thread`);
     else if (!thread.isOutdated) findings.push(`\`${thread.path}\`: security thread resolved, but the code it points at did not change`);
   }

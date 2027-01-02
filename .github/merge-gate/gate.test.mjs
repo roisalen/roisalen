@@ -126,6 +126,34 @@ describe('review findings', () => {
     assert.equal(verdict({ reviews: [review(OLDER)], threads: [thread({ isResolved: true, isOutdated: true })] }), 'pass');
   });
 
+  test('a finding Cursor has rewritten as "Stale comment" still counts', () => {
+    const stale = (id, commit) => ({
+      ...review(commit),
+      body: `<details>\n<summary>Stale comment</summary>\n\n<blockquote>\n\nfound two medium issues\n\n<a href="https://cursor.com/automations/${id}">View</a>\n<sub>Sent by Cursor Security Agent: Security Reviewer</sub></blockquote></details>`,
+    });
+    assert.equal(verdict({ reviews: [stale(SECURITY_ID, OLDER)] }), 'block');
+    assert.equal(verdict({ reviews: [stale(SECURITY_ID, HEAD)] }), 'block');
+    assert.equal(verdict({ reviews: [stale(SECURITY_ID, OLDER)], threads: [thread({ isResolved: true, isOutdated: true })] }), 'pass');
+    assert.equal(verdict({ reviews: [stale(APPROVER_ID, HEAD)] }), 'pass');
+  });
+
+  test('text from Cursor in an unknown format counts as a finding', () => {
+    assert.equal(verdict({ reviews: [{ ...review(HEAD), body: 'Something new' }] }), 'block');
+    assert.equal(verdict({ threads: [thread({ body: 'Something new' })] }), 'block');
+  });
+
+  test('a security review that quotes Bugbot or the approver is still a finding', () => {
+    for (const quote of ['<!-- BUGBOT_REVIEW -->', '<!-- BUGBOT_BUG_ID: 1 -->', `cursor.com/automations/${APPROVER_ID}`]) {
+      assert.equal(verdict({ reviews: [{ ...review(HEAD), body: `${quote} ${review(HEAD).body}` }] }), 'block');
+      assert.equal(verdict({ threads: [thread({ body: `${quote} ${thread().body}` })] }), 'block');
+    }
+  });
+
+  test('empty reviews, which hold replies, and Bugbot reviews are not security findings', () => {
+    const body = (text) => ({ ...review(HEAD), body: text });
+    assert.equal(verdict({ reviews: [body(''), body('<!-- BUGBOT_REVIEW --> 2 issues')] }), 'pass');
+  });
+
   test('dismissing the review does not clear a finding', () => {
     assert.equal(verdict({ reviews: [review(HEAD, SECURITY_ID, 'DISMISSED')] }), 'block');
   });
@@ -324,7 +352,8 @@ describe('the whole gate against a fake GitHub', () => {
       head: { sha: state.head, repo: { full_name: 'o/r' } },
     });
     const routes = {
-      '/repos/o/r/pulls': () => [pr()],
+      '/repos/o/r/pulls': () => [pr(), ...(state.closed ? [{ ...pr(), number: 6, state: 'closed' }] : [])],
+      '/repos/o/r/pulls/6/reviews': () => state.closed,
       '/repos/o/r/pulls/7': () => {
         state.onPr?.(state);
         return pr();
@@ -350,6 +379,7 @@ describe('the whole gate against a fake GitHub', () => {
           state.posted.push({ ...JSON.parse(body), token: req.headers.authorization });
           return res.end('{}');
         }
+        if (pathname === '/graphql' && JSON.parse(body).variables.number === 6) state.closedThreadsRead = true;
         const route = routes[pathname.replace(/[0-9a-f]{40}/, HEAD)];
         res.statusCode = route ? 200 : 404;
         res.end(JSON.stringify(route?.() ?? {}));
@@ -407,6 +437,7 @@ describe('the whole gate against a fake GitHub', () => {
   test('blocks a failing test, a planted security hole, a missing review and a faked check', async () => {
     assert.equal(await assessed({ checkRuns: withRun(run(ci.name, ACTIONS, 'failure')) }), 'block');
     assert.equal(await assessed({ reviews: [review(HEAD)], threads: [thread()] }), 'block');
+    assert.equal(await assessed({ threads: [thread()] }), 'block');
     assert.equal(await assessed({ checkRuns: green().slice(0, 2) }), 'block');
     assert.equal(await assessed({ checkRuns: withRun(run(security.name, ACTIONS)) }), 'block');
   });
@@ -448,6 +479,12 @@ describe('the whole gate against a fake GitHub', () => {
       if (++calls === 2) state.head = 'c'.repeat(40);
     };
     assert.equal(await assessed({ onPr }), 'none');
+  });
+
+  test('closing a PR and opening it again from the same commit keeps its findings', async () => {
+    const state = await fakeGitHub({ closed: [review(HEAD)] });
+    assert.equal((await gate(state, 'assess', { event: { issue: { number: 7 } } })).outputs.verdict, 'block');
+    assert.ok(state.closedThreadsRead);
   });
 
   test('a comment judges the PR it is on', async () => {

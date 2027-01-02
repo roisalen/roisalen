@@ -38,6 +38,11 @@ To approve a PR, open its **Merge gate** check, follow the link to the run and c
 
 **Before production:** change `stage` in `policy.json` to `production`. Customer data, access control and most other code then wait too.
 
+### Known limits
+
+- A new PR with a new commit starts afresh: findings from the old PR come back only if the reviewers find them again. With the same commit, they follow along.
+- Cursor's review format is not documented. Text from Cursor that the gate doesn't recognise counts as a security finding.
+
 ### What only real PRs can prove
 
 The tests use a fake GitHub. After step 5, check on real PRs that:

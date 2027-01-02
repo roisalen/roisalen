@@ -63,6 +63,20 @@ async function reviewThreads(number) {
   };
 }
 
+/** Checks belong to the commit, so findings must follow it when a PR is closed and opened again. */
+async function collectReviews(pr) {
+  const everyPr = await all('/pulls?state=all');
+  const numbers = new Set([pr.number, ...everyPr.filter((p) => p.head.sha === pr.head.sha).map((p) => p.number)]);
+  const found = { reviews: [], threads: [], threadsTruncated: false };
+  for (const number of numbers) {
+    found.reviews.push(...(await all(`/pulls/${number}/reviews`)));
+    const { threads, threadsTruncated } = await reviewThreads(number);
+    found.threads.push(...threads);
+    found.threadsTruncated ||= threadsTruncated;
+  }
+  return found;
+}
+
 async function collectFiles(pr) {
   const files = await all(`/pulls/${pr.number}/files`);
   const packages = {};
@@ -92,7 +106,7 @@ async function judge(pr, changes, approved = false) {
   const headSha = pr.head.sha;
   return decide(policy, {
     ...changes,
-    ...(await reviewThreads(pr.number)),
+    ...(await collectReviews(pr)),
     headSha,
     approved,
     changedFiles: pr.changed_files,
@@ -101,7 +115,6 @@ async function judge(pr, changes, approved = false) {
     labels: pr.labels.map((label) => label.name),
     holdEverything: env.MERGE_GATE?.toLowerCase() === 'hold',
     checkRuns: await currentCheckRuns(headSha),
-    reviews: await all(`/pulls/${pr.number}/reviews`),
   });
 }
 
