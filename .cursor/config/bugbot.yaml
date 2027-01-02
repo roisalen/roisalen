@@ -2,10 +2,10 @@ version: 1
 
 triggers:
   drafts: false
-  frequency: oncePerPr
+  frequency: everyPush
 
 review:
-  effort: default
+  effort: low
   incremental: true
 
 prSummary:
