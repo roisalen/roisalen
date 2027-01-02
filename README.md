@@ -18,6 +18,7 @@ Node 24 (`nvm use`). npm enforces it (`engine-strict`).
 ```bash
 npm ci
 npm run lint
+npm run typecheck # TypeScript check of the web app
 npm test          # API (Jest, starts a throwaway mongod) + web (Vitest)
 npm run test:e2e  # Playwright against a mocked API
 npm run test:e2e:fullstack  # Playwright against the real API + MongoDB (throwaway mongod, or MONGO_URI)
@@ -31,7 +32,7 @@ Run the web app against it: `VITE_API_URL=http://localhost:8080 npm run dev -w @
 
 ## CI and merging
 
-Every PR runs `.github/workflows/ci.yml`: lint, API tests (MongoDB 8.0), web tests + build, Playwright (mocked API and real API + MongoDB), Docker build + smoke test. `main` requires the **CI OK** check (ruleset: `.github/rulesets/main.json`); merge with **Create a merge commit**. Bugbot reviews each PR once (`.cursor/config/bugbot.yaml`, rules in `.cursor/BUGBOT.md`). Dependabot opens grouped PRs on Mondays.
+Every PR runs `.github/workflows/ci.yml`: lint and typecheck, API tests (MongoDB 8.0), web tests + build, Playwright (mocked API and real API + MongoDB), Docker build + smoke test. `main` requires the **CI OK** check (ruleset: `.github/rulesets/main.json`); merge with **Create a merge commit**. Bugbot reviews each PR once (`.cursor/config/bugbot.yaml`, rules in `.cursor/BUGBOT.md`). Dependabot opens grouped PRs on Mondays.
 
 ## Production status
 

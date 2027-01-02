@@ -1,11 +1,16 @@
 import React from 'react';
-import { Container, Alert, Button } from 'react-bootstrap';
+import { Container, Alert, Button, type ButtonProps } from 'react-bootstrap';
 import { useTranslation } from 'react-i18next';
-import { Link } from 'react-router-dom';
+import { Link, type LinkProps } from 'react-router-dom';
 
 interface ErrorPageProps {
   message?: string;
 }
+
+// react-bootstrap types `as` as an HTML tag name only, but renders components too.
+const LinkButton = Button as unknown as React.ComponentType<
+  Omit<ButtonProps, 'as'> & LinkProps & { as: typeof Link }
+>;
 
 const ErrorPage: React.FC<ErrorPageProps> = ({ message }) => {
   const { t } = useTranslation();
@@ -17,9 +22,9 @@ const ErrorPage: React.FC<ErrorPageProps> = ({ message }) => {
         <p>{message || t('ORGANIZATION_NOT_FOUND')}</p>
         <hr />
         <div className="d-flex justify-content-end">
-          <Button as={Link} to="/" variant="outline-danger">
+          <LinkButton as={Link} to="/" variant="outline-danger">
             {t('BACK_TO_HOME')}
-          </Button>
+          </LinkButton>
         </div>
       </Alert>
     </Container>
