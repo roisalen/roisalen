@@ -1,0 +1,40 @@
+# Production API, deployed by .github/workflows/deploy.yml.
+# MONGO_URI (required) and ROISALEN_ADMIN_SECRET are Fly secrets, never set here.
+#
+# Speaker queues live in memory: keep exactly one machine that never stops, and
+# never deploy two side by side (bluegreen or canary).
+app = 'roisalen-api'
+primary_region = 'arn'
+
+[env]
+  ALLOWED_ORIGINS = 'https://roisalen.no'
+  PORT = '8080'
+
+[deploy]
+  strategy = 'rolling'
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = 'off'
+  auto_start_machines = false
+  min_machines_running = 1
+
+  [http_service.concurrency]
+    type = 'requests'
+    soft_limit = 200
+
+# A top-level check reports an unreachable database without taking the machine out
+# of routing, so a running meeting can still read its queue.
+[checks.status]
+  type = 'http'
+  port = 8080
+  method = 'get'
+  path = '/status'
+  interval = '30s'
+  timeout = '10s'
+  grace_period = '10s'
+
+[[vm]]
+  size = 'shared-cpu-1x'
+  memory = '256mb'
