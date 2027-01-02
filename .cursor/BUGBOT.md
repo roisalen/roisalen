@@ -12,5 +12,6 @@ Flag these as bugs:
 - **Config**: new environment variables not read through `apps/api/config.js` and not documented in `apps/api/.env.example`; production code with fallback defaults for `MONGO_URI` or `ALLOWED_ORIGINS`.
 - **Usage dashboard** (`/usage/summary`): logging of IP addresses, request bodies or speaker names; access without `ROISALEN_ADMIN_SECRET`.
 - **Tests**: behaviour changes in `apps/api` without a Jest test, or user flows in `apps/web` changed without updating Vitest/Playwright tests.
+- **Needs Torkil**: a change to what users see or can do (layout, texts, behaviour of the web app or of the API it uses), or one that could cost money with a provider. Report it once, titled "Needs Torkil: …", even when it is intended and correct. Refactoring, fixes and upgrades meant to look and work the same don't count.
 
 Not bugs here: `var` and callback style in legacy API files; the 0-based month in statistics date URLs (the client sends it that way).

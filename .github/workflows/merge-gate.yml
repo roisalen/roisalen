@@ -1,0 +1,135 @@
+name: Merge gate
+run-name: Merge gate for ${{ github.event.issue && format('PR {0}', github.event.issue.number) || github.event.workflow_run.head_branch }}
+
+# Judges PRs and reports the "Merge gate" check. See .github/merge-gate/README.md.
+#
+# Does nothing until the repository variable MERGE_GATE is set.
+# Both triggers use this file and the scripts from main, never from the PR. Never check out or run
+# code from the PR here: these jobs can reach the key that lets a PR be merged.
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+  issue_comment:
+    types: [created]
+
+permissions: {}
+
+# A newer commit replaces a run that is still waiting for Torkil. Comments never do, or any comment
+# on the PR would cancel his pending approval.
+concurrency:
+  group: merge-gate-${{ github.event_name == 'workflow_run' && format('{0}-{1}', github.event.workflow_run.head_repository.full_name, github.event.workflow_run.head_branch) || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  assess:
+    name: Assess
+    if: >-
+      vars.MERGE_GATE != '' && (
+        github.event.workflow_run.event == 'pull_request' || (
+          github.event.issue.pull_request && startsWith(github.event.comment.body, '/gate') && (
+            github.event.comment.user.login == 'cursor[bot]' ||
+            contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association)
+          )
+        )
+      )
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      checks: read
+      contents: read
+      pull-requests: read
+    outputs:
+      verdict: ${{ steps.gate.outputs.verdict }}
+      number: ${{ steps.gate.outputs.number }}
+      sha: ${{ steps.gate.outputs.sha }}
+      url: ${{ steps.gate.outputs.url }}
+      details: ${{ steps.gate.outputs.details }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      - id: gate
+        run: node .github/merge-gate/gate.mjs assess
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          MERGE_GATE: ${{ vars.MERGE_GATE }}
+
+  report:
+    name: Report
+    needs: assess
+    if: >-
+      (vars.MERGE_GATE == 'on' || vars.MERGE_GATE == 'hold') &&
+      contains(fromJSON('["pass", "hold", "block"]'), needs.assess.outputs.verdict)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: merge-gate
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      - id: app
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.MERGE_GATE_CLIENT_ID }}
+          private-key: ${{ secrets.MERGE_GATE_PRIVATE_KEY }}
+          permission-checks: write
+      - run: node .github/merge-gate/gate.mjs report
+        env:
+          MERGE_GATE_APP_TOKEN: ${{ steps.app.outputs.token }}
+          PR_SHA: ${{ needs.assess.outputs.sha }}
+          VERDICT: ${{ needs.assess.outputs.verdict }}
+          DETAILS: ${{ needs.assess.outputs.details }}
+
+  approval:
+    name: Wait for Torkil
+    needs: [assess, report]
+    if: needs.assess.outputs.verdict == 'hold'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment:
+      name: torkil-approval
+      url: ${{ needs.assess.outputs.url }}
+    steps:
+      - run: echo "The next job verifies who approved."
+
+  finalize:
+    name: Report the approval
+    needs: [assess, approval]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: merge-gate
+    permissions:
+      actions: read
+      checks: read
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      - id: app
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.MERGE_GATE_CLIENT_ID }}
+          private-key: ${{ secrets.MERGE_GATE_PRIVATE_KEY }}
+          permission-checks: write
+      - run: node .github/merge-gate/gate.mjs finalize
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          MERGE_GATE: ${{ vars.MERGE_GATE }}
+          MERGE_GATE_APP_TOKEN: ${{ steps.app.outputs.token }}
+          PR_NUMBER: ${{ needs.assess.outputs.number }}
+          PR_SHA: ${{ needs.assess.outputs.sha }}
