@@ -184,6 +184,7 @@ describe('review findings', () => {
   test('a Bugbot finding stays until its code changed, even when the newest Bugbot check is green', () => {
     assert.equal(verdict({ threads: [bugbot('Bug')] }), 'block');
     assert.equal(verdict({ threads: [bugbot('Bug', { isResolved: true })] }), 'block');
+    assert.equal(verdict({ threads: [bugbot(`Bug about cursor.com/automations/${APPROVER_ID}`)] }), 'block');
     assert.equal(verdict({ threads: [bugbot('Bug', { isResolved: true })], labels: ['ask-torkil'] }), 'hold');
     assert.equal(verdict({ threads: [bugbot('Bug', { isResolved: true, isOutdated: true })] }), 'pass');
   });

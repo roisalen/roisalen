@@ -152,8 +152,9 @@ function checkState(runs, { name, appId }) {
 function sourceOf(policy, body) {
   if (!body?.trim()) return 'nobody';
   const ids = [...body.matchAll(/(?:CURSOR_AUTOMATION_ID: |cursor\.com\/automations\/)([0-9a-f]{8}-[0-9a-f-]{27})/g)];
-  if (ids.length > 0) return ids.some(([, id]) => !policy.ignoredAutomations.includes(id)) ? 'security' : 'nobody';
-  return /<!-- BUGBOT_(REVIEW|BUG_ID)|cursor\.com\/bugbot/.test(body) ? 'Bugbot' : 'security';
+  if (ids.some(([, id]) => !policy.ignoredAutomations.includes(id))) return 'security';
+  if (/<!-- BUGBOT_(REVIEW|BUG_ID)|cursor\.com\/bugbot/.test(body)) return 'Bugbot';
+  return ids.length > 0 ? 'nobody' : 'security';
 }
 
 const needsTorkil = (body) => /needs torkil/i.test(body);
