@@ -1,0 +1,126 @@
+{
+  "stage": "pre-production",
+  "baseBranch": "main",
+  "checkName": "Merge gate",
+  "askLabel": "ask-torkil",
+  "approvalEnvironment": "torkil-approval",
+  "approvers": [{ "login": "torkilv", "id": 1055727 }],
+  "requiredChecks": {
+    "ci": { "name": "CI OK", "appId": 15368, "workflow": ".github/workflows/ci.yml" },
+    "quality": { "name": "Cursor Bugbot", "appId": 1210556 },
+    "security": { "name": "Cursor Security Agent: Security Reviewer", "appId": 1210556 }
+  },
+  "ignoredAutomations": ["b3f69f0b-d6ff-11f1-ba91-f63b1661ac50"],
+  "rules": [
+    {
+      "why": "secrets or customer data never belong in the repo",
+      "pre-production": "never",
+      "production": "never",
+      "except": ["**/.env.example"],
+      "paths": [
+        "**/.env",
+        "**/.env.*",
+        "**/*.bson",
+        "**/*.archive",
+        "**/*.pem",
+        "**/*.key",
+        "**/dump/**",
+        "**/data/**",
+        "**/data2/**",
+        "**/organizations-export-*"
+      ]
+    },
+    {
+      "why": "changes CI, test setup, review rules or agent instructions",
+      "pre-production": "hold",
+      "production": "hold",
+      "paths": [
+        ".github/**",
+        ".cursor/**",
+        ".grok/**",
+        ".grok_build/**",
+        ".claude/**",
+        ".agents/**",
+        "**/AGENTS.md",
+        "**/CLAUDE.md",
+        "**/APPROVAL_POLICY.md",
+        "**/CODEOWNERS",
+        "**/.*rc",
+        "**/.*rc.*",
+        "**/*.config.*",
+        "**/vitest.*",
+        "**/__mocks__/**",
+        "**/node_modules/**",
+        "**/tsconfig*.json",
+        "apps/api/test/global-*",
+        "apps/api/test/jest-*",
+        "apps/web/src/test/**"
+      ]
+    },
+    {
+      "why": "can cost money with a provider",
+      "pre-production": "hold",
+      "production": "hold",
+      "paths": ["**/fly*.toml", "**/wrangler.*", "**/*.tf", "**/*.tfvars", "infra/**"]
+    },
+    {
+      "why": "changes what users see",
+      "pre-production": "hold",
+      "production": "hold",
+      "paths": [
+        "apps/web/src/i18n/**",
+        "apps/web/public/**",
+        "apps/web/index.html",
+        "apps/web/favicon.ico",
+        "apps/web/**/*.css"
+      ]
+    },
+    {
+      "why": "tests",
+      "pre-production": "allow",
+      "production": "allow",
+      "removed": "hold",
+      "paths": ["**/*.test.*", "**/*.spec.*", "apps/api/test/**", "apps/web/e2e/**"]
+    },
+    {
+      "why": "customer data, access control or stored data formats",
+      "pre-production": "allow",
+      "production": "hold",
+      "paths": [
+        "apps/api/*-resource.js",
+        "apps/api/models/**",
+        "apps/api/db.js",
+        "apps/api/config.js",
+        "apps/api/cors-allowlist.js",
+        "apps/api/server.js",
+        "apps/api/export-organizations.js",
+        "apps/web/src/services/**",
+        "apps/web/src/context/**",
+        "apps/web/src/modules/usage-dashboard/**"
+      ]
+    },
+    {
+      "why": "application code, which can change what users see or can do",
+      "pre-production": "allow",
+      "production": "hold",
+      "paths": [
+        "apps/api/**/*.js",
+        "apps/web/**/*.ts",
+        "apps/web/**/*.tsx",
+        "apps/web/**/*.js"
+      ]
+    },
+    {
+      "why": "how the app is built and run",
+      "pre-production": "allow",
+      "production": "hold",
+      "paths": ["**/Dockerfile", ".dockerignore", "docker-compose.yml", "**/.env.example"]
+    },
+    {
+      "why": "documentation",
+      "pre-production": "allow",
+      "production": "allow",
+      "paths": ["**/*.md", "**/LICENSE", "**/.editorconfig", "**/roisalenarkitektur.*"]
+    }
+  ]
+}

@@ -32,7 +32,9 @@ Run the web app against it: `VITE_API_URL=http://localhost:8080 npm run dev -w @
 
 ## CI and merging
 
-Every PR runs `.github/workflows/ci.yml`: lint and typecheck, API tests (MongoDB 8.0), web tests + build, Playwright (mocked API and real API + MongoDB), Docker build + smoke test. `main` requires the **CI OK** check (ruleset: `.github/rulesets/main.json`); merge with **Create a merge commit**. Bugbot reviews each PR once (`.cursor/config/bugbot.yaml`, rules in `.cursor/BUGBOT.md`). Dependabot opens grouped PRs on Mondays.
+Every PR runs `.github/workflows/ci.yml`: lint and typecheck, API tests (MongoDB 8.0), web tests + build, Playwright (mocked API and real API + MongoDB), Docker build + smoke test. `main` requires the **CI OK** check (ruleset: `.github/rulesets/main.json`); merge with **Create a merge commit**. Bugbot reviews every push to a PR that is ready for review (`.cursor/config/bugbot.yaml`, rules in `.cursor/BUGBOT.md`). Dependabot opens grouped PRs on Mondays.
+
+A [merge gate](.github/merge-gate/README.md) decides which PRs agents may merge and which wait for Torkil. It is off until he sets it up.
 
 ## Production status
 

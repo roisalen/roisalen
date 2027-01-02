@@ -2,6 +2,8 @@ name: CI
 
 on:
   pull_request:
+    # ready_for_review: drafts get no agent reviews, so the merge gate has to judge again
+    types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
   workflow_dispatch:
@@ -152,10 +154,23 @@ jobs:
       - if: failure()
         run: docker logs api || true
 
+  merge-gate-test:
+    name: Tests for the merge gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      - run: node --test .github/merge-gate/gate.test.mjs
+
   ci-ok:
     name: CI OK
     if: always()
-    needs: [lint, api-test, web-test, e2e, docker]
+    needs: [lint, api-test, web-test, e2e, docker, merge-gate-test]
     runs-on: ubuntu-24.04
     steps:
       - name: All required jobs succeeded
