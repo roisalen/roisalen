@@ -6,6 +6,8 @@ const ORDER = ['block', 'wait', 'hold'];
 const block = (text) => ({ kind: 'block', text });
 const wait = (text) => ({ kind: 'wait', text });
 const hold = (text) => ({ kind: 'hold', text });
+/** Two findings can read the same. The source tells them apart, so an approval covers only the ones shown. */
+const from = (source, reason) => ({ ...reason, source });
 
 export function globToRegExp(glob) {
   const source = glob
@@ -162,21 +164,22 @@ const needsTorkil = (body) => /needs torkil/i.test(body);
  */
 function reviewFindings(policy, { reviews, threads, headSha }) {
   const findings = [];
+  const add = (source, text) => findings.push({ source, text });
   for (const review of reviews) {
     if (review.user?.login !== 'cursor[bot]' || sourceOf(policy, review.body) !== 'security') continue;
     // A dismissed review still counts: dismissing is not a way to dispute a finding.
     if (review.state === 'APPROVED') continue;
     const own = threads.filter((thread) => thread.reviewId === review.id);
-    if (review.commit_id === headSha) findings.push('the security review reported a finding on this commit');
-    else if (own.length === 0) findings.push('an earlier security finding has no thread that shows it was fixed');
+    if (review.commit_id === headSha) add(`review ${review.id}`, 'the security review reported a finding on this commit');
+    else if (own.length === 0) add(`review ${review.id}`, 'an earlier security finding has no thread that shows it was fixed');
   }
   for (const thread of threads) {
     const source = sourceOf(policy, thread.body);
     if (thread.author !== 'cursor' || source === 'nobody' || (source === 'Bugbot' && needsTorkil(thread.body))) continue;
-    if (!thread.isResolved) findings.push(`\`${thread.path}\`: unresolved ${source} thread`);
-    else if (!thread.isOutdated) findings.push(`\`${thread.path}\`: ${source} thread resolved, but the code it points at did not change`);
+    if (!thread.isResolved) add(`thread ${thread.id}`, `\`${thread.path}\`: unresolved ${source} thread`);
+    else if (!thread.isOutdated) add(`thread ${thread.id}`, `\`${thread.path}\`: ${source} thread resolved, but the code it points at did not change`);
   }
-  return [...new Set(findings)];
+  return findings;
 }
 
 function judgeReviews(policy, input) {
@@ -198,15 +201,16 @@ function judgeReviews(policy, input) {
     reasons.push(['neutral', 'failure'].includes(states.quality) ? finding(text) : block(text));
   }
   if (input.threadsTruncated) reasons.push(finding('too many review threads to read them all'));
-  reasons.push(...reviewFindings(policy, input).map(finding));
-  for (const { author, body, path } of input.threads) {
-    if (author === 'cursor' && sourceOf(policy, body) === 'Bugbot' && needsTorkil(body)) reasons.push(hold(`\`${path}\`: Bugbot says it needs Torkil`));
+  reasons.push(...reviewFindings(policy, input).map(({ source, text }) => from(source, finding(text))));
+  for (const { id, author, body, path } of input.threads) {
+    if (author !== 'cursor' || sourceOf(policy, body) !== 'Bugbot' || !needsTorkil(body)) continue;
+    reasons.push(from(`thread ${id}`, hold(`\`${path}\`: Bugbot says it needs Torkil`)));
   }
   return reasons;
 }
 
 /**
- * @returns {{ verdict: 'pass' | 'hold' | 'block' | 'wait', reasons: { kind: string, text: string }[] }}
+ * @returns {{ verdict: 'pass' | 'hold' | 'block' | 'wait', reasons: { kind: string, text: string, source?: string }[] }}
  */
 export function decide(policy, input) {
   if (!['pre-production', 'production'].includes(policy.stage)) throw new Error(`Unknown stage: ${policy.stage}`);

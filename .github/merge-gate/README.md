@@ -35,7 +35,7 @@ The paths can't show everything. Before production, other web and API code passe
 
 To approve a PR, open its **Merge gate** check, follow the link to the run and choose **Review deployments**. A new commit, or a new reason to wait, needs a new approval.
 
-`MERGE_GATE` values: `dry-run` shows results under Actions only, `on` reports them, and `hold` makes every PR wait for Torkil. Once the check is required, removing the variable blocks every merge.
+`MERGE_GATE` values: `dry-run` shows results under Actions only, `on` reports them, and `hold` makes every PR judged from then on wait for Torkil. Once the check is required, removing the variable blocks every merge.
 
 **Before production:** change `stage` in `policy.json` to `production`. Customer data, access control and most other code then wait too.
 
@@ -43,6 +43,7 @@ To approve a PR, open its **Merge gate** check, follow the link to the run and c
 
 - A new PR with a new commit starts afresh: findings from the old PR come back only if the reviewers find them again. With the same commit, they follow along.
 - Reviews belong to the commit too. If another PR with another base had this commit and has since moved on, under another branch name, the gate can't see that its reviews were of a different diff. CI is not affected.
+- A PR is judged when its CI finishes or someone comments `/gate`. One that is already green stays green after you set `hold` or change `policy.json`, or if a reviewer adds a finding later. Comment `/gate` on open PRs to judge them again.
 - Cursor's review format is not documented. Text from Cursor that the gate doesn't recognise counts as a security finding.
 
 ### What only real PRs can prove

@@ -9,8 +9,9 @@ import { fileURLToPath } from 'node:url';
 import { decide, globToRegExp, isApproved, judgeLockfile, judgePackageJson } from './decide.mjs';
 
 const here = (file) => fileURLToPath(new URL(file, import.meta.url));
-const policy = JSON.parse(readFileSync(here('policy.json'), 'utf8'));
-const production = { ...policy, stage: 'production' };
+const live = JSON.parse(readFileSync(here('policy.json'), 'utf8'));
+const policy = { ...live, stage: 'pre-production' };
+const production = { ...live, stage: 'production' };
 const { ci, quality, security } = policy.requiredChecks;
 
 const ACTIONS = 15368;
@@ -41,6 +42,7 @@ const review = (commit, id = SECURITY_ID, state = 'COMMENTED') => ({
   body: `<!-- CURSOR_AUTOMATION_ID: ${id} | RUN_ID: bc-1 -->\nfound one high-severity CORS allowlist bypass`,
 });
 const thread = (overrides = {}) => ({
+  id: 'T1',
   isResolved: false,
   isOutdated: false,
   path: 'apps/api/cors-allowlist.js',
@@ -220,6 +222,12 @@ describe('which files wait', () => {
     ['apps/api/AGENTS.md', 'hold', 'hold'],
     ['apps/web/vite.config.mts', 'hold', 'hold'],
     ['apps/api/jest.config.js', 'hold', 'hold'],
+    ['apps/web/vitest.workspace.ts', 'hold', 'hold'],
+    ['apps/api/babel.config.js', 'hold', 'hold'],
+    ['apps/api/.babelrc.js', 'hold', 'hold'],
+    ['apps/api/.npmrc', 'hold', 'hold'],
+    ['apps/api/__mocks__/mongodb.js', 'hold', 'hold'],
+    ['apps/api/node_modules/x/index.js', 'hold', 'hold'],
     ['apps/api/test/jest-env.js', 'hold', 'hold'],
     ['something/new.xyz', 'hold', 'hold'],
     ['apps/api/.env', 'block', 'block'],
@@ -234,7 +242,7 @@ describe('which files wait', () => {
     });
   }
 
-  test('the repo policy starts in the pre-production stage', () => assert.equal(policy.stage, 'pre-production'));
+  test('the repo policy has a known stage', () => assert.doesNotThrow(() => verdict({}, live)));
 
   test('one waiting file is enough', () => {
     assert.equal(verdict({ files: [modified('README.md'), modified('fly.toml')] }), 'hold');
@@ -585,6 +593,19 @@ describe('the whole gate against a fake GitHub', () => {
     assert.notEqual(code, 0);
     assert.match(stderr, /reasons to wait changed/);
     assert.equal(state.posted.length, 0);
+  });
+
+  test('a new finding that reads the same as an approved one still needs a new approval', async () => {
+    const bugbot = { body: 'Needs Torkil <!-- BUGBOT_BUG_ID: 1 -->' };
+    for (const [before, after] of [
+      [{ threads: [thread()] }, { threads: [thread({ id: 'T2' })] }],
+      [{ threads: [thread(bugbot)] }, { threads: [thread({ ...bugbot, id: 'T2' })] }],
+      [{ reviews: [review(HEAD)] }, { reviews: [{ ...review(HEAD), id: 2 }] }],
+    ]) {
+      const state = await fakeGitHub({ ...waiting, labels: ['ask-torkil'], ...before });
+      assert.match((await finalizeAfterAsking(state, { change: after })).stderr, /reasons to wait changed/);
+      assert.equal(state.posted.length, 0);
+    }
   });
 
   test('no approval, a new commit or a re-run after approval reports nothing', async () => {

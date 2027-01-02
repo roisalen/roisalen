@@ -46,7 +46,7 @@ async function readPr(number) {
       timelineItems(first: 1, itemTypes: [BASE_REF_CHANGED_EVENT, AUTOMATIC_BASE_CHANGE_SUCCEEDED_EVENT]) { nodes { __typename } }
       reviewThreads(first: 100) {
         pageInfo { hasNextPage }
-        nodes { isResolved isOutdated path comments(first: 1) { nodes { body author { login } pullRequestReview { databaseId } } } }
+        nodes { id isResolved isOutdated path comments(first: 1) { nodes { body author { login } pullRequestReview { databaseId } } } }
       } } } }`;
   const url = env.GITHUB_GRAPHQL_URL ?? 'https://api.github.com/graphql';
   const result = await request(url, { method: 'POST', body: { query, variables: { owner, name, number } } });
@@ -56,7 +56,8 @@ async function readPr(number) {
   return {
     baseChanged: timelineItems.nodes.length > 0,
     threadsTruncated: pageInfo.hasNextPage,
-    threads: nodes.map(({ isResolved, isOutdated, path, comments }) => ({
+    threads: nodes.map(({ id, isResolved, isOutdated, path, comments }) => ({
+      id,
       isResolved,
       isOutdated,
       path,
@@ -162,7 +163,7 @@ function describe({ verdict, reasons }) {
 
 /** Identifies what Torkil was asked to approve, so that nothing can be added afterwards. */
 const fingerprint = ({ reasons }) =>
-  createHash('sha256').update(JSON.stringify([...new Set(reasons.map((reason) => reason.text))].sort())).digest('hex');
+  createHash('sha256').update(JSON.stringify(reasons.map(({ source, text }) => `${source} ${text}`).sort())).digest('hex');
 
 function output(values) {
   for (const [name, value] of Object.entries(values)) {
