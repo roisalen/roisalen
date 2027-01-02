@@ -5,7 +5,8 @@ name: Deploy API
 # DEPLOY_STAGING=on     After CI passes on main, build the image, push it to ghcr.io and
 #                       deploy it to staging.
 # DEPLOY_PRODUCTION=on  Then offer the same image for production, once a reviewer approves.
-#                       Run the workflow by hand with an earlier image to roll back.
+#
+# To roll back, run the workflow by hand with an earlier image and pick the environment.
 #
 # Environments `staging` and `production`: deployment branch `main` only, and a secret
 # FLY_API_TOKEN holding a deploy token for that one app. `production` needs a required
@@ -20,8 +21,13 @@ on:
   workflow_dispatch:
     inputs:
       image:
-        description: Earlier image to put back in production, as ghcr.io/...@sha256:...
+        description: Earlier image to deploy again, as ghcr.io/...@sha256:...
         required: true
+      target:
+        description: Environment to put it in
+        type: choice
+        options: [staging, production]
+        default: staging
 
 permissions: {}
 
@@ -66,6 +72,12 @@ jobs:
   staging:
     name: Deploy to staging
     needs: build
+    # A manual run skips build and deploys the image given to it.
+    if: >-
+      !cancelled() && vars.DEPLOY_STAGING == 'on' &&
+      (needs.build.result == 'success' ||
+        (github.event_name == 'workflow_dispatch' && inputs.target == 'staging' &&
+         github.ref == 'refs/heads/main'))
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment:
@@ -75,10 +87,20 @@ jobs:
       group: deploy-staging
     permissions:
       contents: read
+    env:
+      IMAGE: ${{ inputs.image || needs.build.outputs.image }}
     steps:
+      - name: Accept only images built here
+        env:
+          REPOSITORY: ghcr.io/${{ github.repository_owner }}/roisalen-api
+        run: |
+          if ! [[ $IMAGE =~ ^"$REPOSITORY"@sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::expected $REPOSITORY@sha256:<digest>"
+            exit 1
+          fi
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.workflow_run.head_sha }}
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
           persist-credentials: false
       - uses: superfly/flyctl-actions/setup-flyctl@bbcd1a56a152a17ba6a0f72011ea586b7364cbaa # master, 2026-12-07
         with:
@@ -86,11 +108,11 @@ jobs:
       - name: Deploy
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
-          IMAGE: ${{ needs.build.outputs.image }}
           ALLOWED_ORIGINS: ${{ vars.ALLOWED_ORIGINS }}
+          ROLLBACK: ${{ github.event_name == 'workflow_dispatch' && 'yes' || '' }}
         run: |
           flyctl deploy --config fly.staging.toml --image "$IMAGE" \
-            --env "ALLOWED_ORIGINS=$ALLOWED_ORIGINS" --ha=false
+            --env "ALLOWED_ORIGINS=$ALLOWED_ORIGINS" --ha=false ${ROLLBACK:+--rollback}
       - name: Smoke test
         env:
           SMOKE_ORIGIN: ${{ vars.SMOKE_ORIGIN }}
@@ -99,11 +121,12 @@ jobs:
   production:
     name: Deploy to production
     needs: [build, staging]
-    # A manual run skips build and staging and deploys the image given to it.
+    # Follows a successful staging deploy. A manual run aimed here skips build and staging.
     if: >-
       !cancelled() && vars.DEPLOY_PRODUCTION == 'on' &&
-      (needs.staging.result == 'success' ||
-        (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
+      ((github.event_name == 'workflow_run' && needs.staging.result == 'success') ||
+        (github.event_name == 'workflow_dispatch' && inputs.target == 'production' &&
+         github.ref == 'refs/heads/main'))
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment:
